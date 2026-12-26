@@ -9,7 +9,7 @@
 
 <!-- SEO Basics -->
 <title>Filmtracker — deine Filme tracken, finden & bewerten</title>
-<meta name="description" content="Filmtracker: alle geschauten Filme an einem Ort, mit Bewertung, Filter & Suche. Neue Filme per Klick aus der Datenbank hinzufügen — kostenlos, auf jedem Gerät.">
+<meta name="description" content="Filmtracker: Filme bewerten, in eigenen Listen sortieren, per KI-Bulk-Import in einem Rutsch einpflegen. Kostenloses Konto, auf jedem Gerät.">
 <link rel="canonical" href="https://filmtracker-public.questside.workers.dev/landing">
 <meta name="robots" content="index, follow">
 
@@ -17,12 +17,12 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Filmtracker">
 <meta property="og:title" content="Filmtracker — deine Filme tracken, finden & bewerten">
-<meta property="og:description" content="Alle geschauten Filme an einem Ort, mit Bewertung, Filter & Suche. Neue Filme per Klick hinzufügen — kostenlos, auf jedem Gerät.">
+<meta property="og:description" content="Filme bewerten, in eigenen Listen sortieren, per KI-Bulk-Import in einem Rutsch einpflegen. Kostenloses Konto, auf jedem Gerät.">
 <meta property="og:url" content="https://filmtracker-public.questside.workers.dev/landing">
 <meta property="og:image" content="https://filmtracker-public.questside.workers.dev/og.svg">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Filmtracker — deine Filme tracken, finden & bewerten">
-<meta name="twitter:description" content="Alle geschauten Filme an einem Ort, mit Bewertung, Filter & Suche.">
+<meta name="twitter:description" content="Filme bewerten, in eigenen Listen sortieren, per KI-Bulk-Import in einem Rutsch einpflegen.">
 <meta name="twitter:image" content="https://filmtracker-public.questside.workers.dev/og.svg">
 
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎬</text></svg>">
@@ -35,7 +35,7 @@
   --border:#262a34; --border2:#333846;
   --text:#f2f4f8; --dim:#9aa3b2; --dim2:#6b7280;
   --accent:#6366f1; --accent-hi:#818cf8;
-  --love:#fb5a6a; --like:#3dd68c; --meh:#f0a92b; --queue:#5aa2ff; --dislike:#8b93a3;
+  --love:#fb5a6a; --like:#3dd68c; --meh:#f0a92b; --dislike:#8b93a3;
   --safe-t:env(safe-area-inset-top); --safe-b:env(safe-area-inset-bottom);
 }
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -65,10 +65,27 @@ a{color:inherit;text-decoration:none}
 .btn-lg{padding:15px 30px;font-size:16.5px;border-radius:14px}
 
 /* hero */
-.hero{position:relative;padding:66px 0 40px;text-align:center;overflow:hidden}
+.hero{position:relative;padding:96px 0 50px;text-align:center;overflow:hidden}
 .hero::before{content:"";position:absolute;top:-160px;left:50%;transform:translateX(-50%);
   width:680px;height:420px;background:radial-gradient(ellipse,rgba(99,102,241,.28),transparent 68%);
   filter:blur(20px);z-index:-1;pointer-events:none}
+
+/* Poster-Wand: echte Poster aus TMDb (via CDN referenziert, keine eigenen Screenshots) —
+   zwei Reihen, gegenläufig scrollend, stark abgedunkelt fürs Text-Lesbarkeit. */
+.posterwall{position:absolute;inset:0;z-index:-2;overflow:hidden;pointer-events:none;
+  -webkit-mask-image:linear-gradient(to bottom, black 45%, transparent 95%);
+  mask-image:linear-gradient(to bottom, black 45%, transparent 95%)}
+.posterrow{display:flex;gap:14px;width:max-content;will-change:transform}
+.posterrow.r1{animation:scrollL 90s linear infinite}
+.posterrow.r2{animation:scrollR 100s linear infinite;margin-top:14px}
+.posterrow img{width:130px;height:195px;object-fit:cover;border-radius:12px;flex-shrink:0;
+  opacity:.5;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+@keyframes scrollL{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@keyframes scrollR{from{transform:translateX(-50%)}to{transform:translateX(0)}}
+.posterwall::after{content:"";position:absolute;inset:0;
+  background:linear-gradient(180deg,rgba(10,11,14,.35) 0%,rgba(10,11,14,.75) 55%,var(--bg) 92%)}
+@media (prefers-reduced-motion:reduce){.posterrow{animation:none!important}}
+@media (max-width:600px){.posterrow img{width:100px;height:150px}}
 .eyebrow{display:inline-flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--border);
   border-radius:99px;padding:7px 15px;font-size:13px;font-weight:600;color:var(--dim);margin-bottom:22px}
 .eyebrow .pulse{width:8px;height:8px;border-radius:50%;background:var(--like);box-shadow:0 0 0 0 rgba(61,214,140,.5);
@@ -87,7 +104,6 @@ a{color:inherit;text-decoration:none}
 .rpill .dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
 .rpill.love .dot{background:var(--love)} .rpill.like .dot{background:var(--like)}
 .rpill.meh .dot{background:var(--meh)} .rpill.dislike .dot{background:var(--dislike)}
-.rpill.queue .dot{background:var(--queue)}
 
 /* sections */
 section{padding:56px 0}
@@ -138,10 +154,64 @@ footer a:hover{color:var(--text)}
 </nav>
 
 <header class="hero">
+  <div class="posterwall" aria-hidden="true">
+    <div class="posterrow r1">
+      <img src="https://image.tmdb.org/t/p/w342/t5WUY5ZSxwVIVExaMZmmIj88BKA.jpg" alt="" loading="eager">
+      <img src="https://image.tmdb.org/t/p/w342/hHdhfkkzt0Mwec33Ux177Z7CO8w.jpg" alt="" loading="eager">
+      <img src="https://image.tmdb.org/t/p/w342/iVmDLujHcV1zaMnaahKWn4TcCS6.jpg" alt="" loading="eager">
+      <img src="https://image.tmdb.org/t/p/w342/vr92idbWfEFY0bcapzMk1nZkVXr.jpg" alt="" loading="eager">
+      <img src="https://image.tmdb.org/t/p/w342/9AiHV08v8RyyuHcO5wuTaTXBxfe.jpg" alt="" loading="eager">
+      <img src="https://image.tmdb.org/t/p/w342/z1DfRQf2CgnROyhVZ6ch8FbWt71.jpg" alt="" loading="eager">
+      <img src="https://image.tmdb.org/t/p/w342/t3ZtGpIqoQgMY5hMHSLJSD8aguU.jpg" alt="" loading="eager">
+      <img src="https://image.tmdb.org/t/p/w342/32wJunadteAxUkXnbQ1lHjjp5pa.jpg" alt="" loading="eager">
+      <img src="https://image.tmdb.org/t/p/w342/79tFIrbMweqs52PxForIRJRFCIW.jpg" alt="" loading="eager">
+      <img src="https://image.tmdb.org/t/p/w342/68NhXMQJTYfXaaNRDDD91yO27M2.jpg" alt="" loading="eager">
+      <img src="https://image.tmdb.org/t/p/w342/pcPymicjw3Rmt0pyINJXZZHORKv.jpg" alt="" loading="eager">
+      <img src="https://image.tmdb.org/t/p/w342/cvLe7YpLTsgT25FpuTD1bwgEcWZ.jpg" alt="" loading="eager">
+      <img src="https://image.tmdb.org/t/p/w342/t5WUY5ZSxwVIVExaMZmmIj88BKA.jpg" alt="">
+      <img src="https://image.tmdb.org/t/p/w342/hHdhfkkzt0Mwec33Ux177Z7CO8w.jpg" alt="">
+      <img src="https://image.tmdb.org/t/p/w342/iVmDLujHcV1zaMnaahKWn4TcCS6.jpg" alt="">
+      <img src="https://image.tmdb.org/t/p/w342/vr92idbWfEFY0bcapzMk1nZkVXr.jpg" alt="">
+      <img src="https://image.tmdb.org/t/p/w342/9AiHV08v8RyyuHcO5wuTaTXBxfe.jpg" alt="">
+      <img src="https://image.tmdb.org/t/p/w342/z1DfRQf2CgnROyhVZ6ch8FbWt71.jpg" alt="">
+      <img src="https://image.tmdb.org/t/p/w342/t3ZtGpIqoQgMY5hMHSLJSD8aguU.jpg" alt="">
+      <img src="https://image.tmdb.org/t/p/w342/32wJunadteAxUkXnbQ1lHjjp5pa.jpg" alt="">
+      <img src="https://image.tmdb.org/t/p/w342/79tFIrbMweqs52PxForIRJRFCIW.jpg" alt="">
+      <img src="https://image.tmdb.org/t/p/w342/68NhXMQJTYfXaaNRDDD91yO27M2.jpg" alt="">
+      <img src="https://image.tmdb.org/t/p/w342/pcPymicjw3Rmt0pyINJXZZHORKv.jpg" alt="">
+      <img src="https://image.tmdb.org/t/p/w342/cvLe7YpLTsgT25FpuTD1bwgEcWZ.jpg" alt="">
+    </div>
+    <div class="posterrow r2">
+      <img src="https://image.tmdb.org/t/p/w342/8VV4YUwOGxgolFZTo2SgNwsfznR.jpg" alt="" loading="eager">
+      <img src="https://image.tmdb.org/t/p/w342/dsBpvG4m0uOerBOuNITL9rvaD0I.jpg" alt="" loading="eager">
+      <img src="https://image.tmdb.org/t/p/w342/l6y476RPWK35Y7zmiMPcih4uU7A.jpg" alt="" loading="eager">
+      <img src="https://image.tmdb.org/t/p/w342/xJBwhH1oquzufluJhcENpuHp0im.jpg" alt="" loading="eager">
+      <img src="https://image.tmdb.org/t/p/w342/yK0qrQhi3BbOXvTNOBWHgpcbckZ.jpg" alt="" loading="eager">
+      <img src="https://image.tmdb.org/t/p/w342/5sLBZtBzmL9Xd5MdGyqymgM9kPY.jpg" alt="" loading="eager">
+      <img src="https://image.tmdb.org/t/p/w342/9HREtuwIVnCdwfIrIyhm98t86AS.jpg" alt="" loading="eager">
+      <img src="https://image.tmdb.org/t/p/w342/bKkioOHOi0ZD4dM7lnNBaOsmoQ0.jpg" alt="" loading="eager">
+      <img src="https://image.tmdb.org/t/p/w342/1ajE3sEyuEvfuqTTwK4XLKO8ROe.jpg" alt="" loading="eager">
+      <img src="https://image.tmdb.org/t/p/w342/3w5SKDygaRrZDivTeYhPKa2L0Ru.jpg" alt="" loading="eager">
+      <img src="https://image.tmdb.org/t/p/w342/vvujeQGFdTqVo63VXYTVsHuNGCl.jpg" alt="" loading="eager">
+      <img src="https://image.tmdb.org/t/p/w342/8J7MQf95w9ani1T1PsvyFNzQP6V.jpg" alt="" loading="eager">
+      <img src="https://image.tmdb.org/t/p/w342/8VV4YUwOGxgolFZTo2SgNwsfznR.jpg" alt="">
+      <img src="https://image.tmdb.org/t/p/w342/dsBpvG4m0uOerBOuNITL9rvaD0I.jpg" alt="">
+      <img src="https://image.tmdb.org/t/p/w342/l6y476RPWK35Y7zmiMPcih4uU7A.jpg" alt="">
+      <img src="https://image.tmdb.org/t/p/w342/xJBwhH1oquzufluJhcENpuHp0im.jpg" alt="">
+      <img src="https://image.tmdb.org/t/p/w342/yK0qrQhi3BbOXvTNOBWHgpcbckZ.jpg" alt="">
+      <img src="https://image.tmdb.org/t/p/w342/5sLBZtBzmL9Xd5MdGyqymgM9kPY.jpg" alt="">
+      <img src="https://image.tmdb.org/t/p/w342/9HREtuwIVnCdwfIrIyhm98t86AS.jpg" alt="">
+      <img src="https://image.tmdb.org/t/p/w342/bKkioOHOi0ZD4dM7lnNBaOsmoQ0.jpg" alt="">
+      <img src="https://image.tmdb.org/t/p/w342/1ajE3sEyuEvfuqTTwK4XLKO8ROe.jpg" alt="">
+      <img src="https://image.tmdb.org/t/p/w342/3w5SKDygaRrZDivTeYhPKa2L0Ru.jpg" alt="">
+      <img src="https://image.tmdb.org/t/p/w342/vvujeQGFdTqVo63VXYTVsHuNGCl.jpg" alt="">
+      <img src="https://image.tmdb.org/t/p/w342/8J7MQf95w9ani1T1PsvyFNzQP6V.jpg" alt="">
+    </div>
+  </div>
   <div class="wrap">
     <span class="eyebrow"><span class="pulse"></span> Deine persönliche Filmbibliothek</span>
     <h1>Jeden Film im Blick.<br><span class="grad">Nie wieder vergessen.</span></h1>
-    <p class="lede">Was hast du gesehen, was war gut, was steht noch an? Filmtracker hält deine Filmsammlung übersichtlich an einem Ort — bewerten, filtern, finden. In Sekunden startklar.</p>
+    <p class="lede">Was hast du gesehen, was war gut, was steht noch auf der Liste? Bewertung rein, fertig — kein Zettel, keine Excel-Tabelle, die eh keiner mehr öffnet.</p>
     <div class="cta">
       <a class="btn btn-primary btn-lg" href="/">Kostenlos starten</a>
       <a class="btn btn-ghost btn-lg" href="#features">Mehr erfahren</a>
@@ -152,7 +222,6 @@ footer a:hover{color:var(--text)}
       <span class="rpill like"><span class="dot"></span>Like</span>
       <span class="rpill meh"><span class="dot"></span>Meh</span>
       <span class="rpill dislike"><span class="dot"></span>Dislike</span>
-      <span class="rpill queue"><span class="dot"></span>Queue</span>
     </div>
   </div>
 </header>
@@ -162,38 +231,53 @@ footer a:hover{color:var(--text)}
   <div class="wrap">
     <div class="sec-head">
       <h2>Alles, was ein Filmabend braucht</h2>
-      <p>Kein Zettel, keine Excel-Tabelle mehr. Nur deine Filme — schnell erfasst und sofort wiedergefunden.</p>
+      <p>Von der ersten Bewertung bis zum Massenimport der ganzen alten Liste.</p>
     </div>
     <div class="features">
       <article class="feat">
         <div class="ic"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-7.5-4.6-10-9.3C.6 8.5 2 5 5.3 5c2 0 3.3 1.2 4.2 2.4L12 10l2.5-2.6C15.4 6.2 16.7 5 18.7 5 22 5 23.4 8.5 22 11.7 19.5 16.4 12 21 12 21z"/></svg></div>
-        <h3>Bewerten & tracken</h3>
-        <p>Von Love bis Dislike in fünf Stufen. Einen frisch geschauten Film markierst du mit einem Tipp als „gesehen" und vergibst direkt deine Bewertung.</p>
+        <h3>Bewerten mit Notiz</h3>
+        <p>Love, Like, Meh oder Dislike, ein Tipp reicht. Und weil man nach einem Jahr eh vergisst, warum ein Film gut war: Platz für eine eigene Notiz bei jedem Titel.</p>
       </article>
       <article class="feat">
-        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></div>
-        <h3>Filtern & finden</h3>
-        <p>„Hast du einen guten Film?" — Filter auf Love, und du hast sofort eine Empfehlung. Kombiniere Bewertung, Status, Genre und Suche beliebig.</p>
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></div>
+        <h3>Eigene Listen</h3>
+        <p>Filme in eigene Listen sortieren — für die WG, für einen Regisseur, für „irgendwann mal". Ein Film darf in mehreren Listen gleichzeitig stehen.</p>
       </article>
       <article class="feat">
         <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.94 14.06 5 19l4.94-4.94L12 9l2.06 5.06L19 19l-4.94-4.94L12 9zM20 3v4M22 5h-4M4 17v2M5 18H3"/></svg></div>
-        <h3>Neue Filme per Klick</h3>
-        <p>Titel eintippen, aus der Filmdatenbank wählen — Poster, Genre und Beschreibung kommen automatisch. Auch Filme, die du noch nicht kennst.</p>
+        <h3>KI-Bulk-Import</h3>
+        <p>Ganze Liste reinkopiert, egal ob als Stichpunkte, Tabelle oder wirrer Fließtext. Die KI zieht die Titel raus, sucht sie in der Datenbank und legt alles in einem Rutsch an.</p>
+      </article>
+      <article class="feat">
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="2.5"/><path d="M7 2v20M17 2v20M2 12h20M2 7h5M2 17h5M17 17h5M17 7h5"/></svg></div>
+        <h3>TMDb-Suche zum Hinzufügen</h3>
+        <p>Titel eintippen, aus der Datenbank auswählen. Poster, Genre und Jahr kommen von selbst mit, auch bei Filmen, die man noch nicht kennt.</p>
+      </article>
+      <article class="feat">
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></div>
+        <h3>Filtern & Sortieren</h3>
+        <p>Nach Bewertung, Status, Genre, Erscheinungsjahr oder danach, wann ein Film zuletzt dazukam. Alles lässt sich kombinieren.</p>
+      </article>
+      <article class="feat">
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></div>
+        <h3>Suche</h3>
+        <p>Tippen, finden — egal wie voll die Bibliothek inzwischen ist.</p>
       </article>
       <article class="feat">
         <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2.5"/><path d="M12 18h.01"/></svg></div>
-        <h3>Auf jedem Gerät</h3>
-        <p>Läuft im Browser auf Handy und Laptop — nichts zu installieren. Auf dem iPhone zum Home-Bildschirm hinzufügen und wie eine echte App nutzen.</p>
+        <h3>Läuft überall</h3>
+        <p>Browser reicht, nichts zu installieren. Aufs Handy zum Home-Bildschirm hinzufügen, und es fühlt sich an wie eine echte App.</p>
       </article>
       <article class="feat">
         <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></div>
         <h3>Import & Export</h3>
-        <p>Bestehende Liste als Excel importieren, jederzeit alles als Excel oder CSV sichern. Deine Daten gehören dir.</p>
+        <p>Bestehende Liste als Excel reinziehen, jederzeit alles wieder als Excel oder CSV rausziehen. Die Daten gehören dir, nicht der App.</p>
       </article>
       <article class="feat">
         <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>
-        <h3>Kostenlos & werbefrei</h3>
-        <p>Keine Kosten, keine Werbung. Kostenloses Konto, deine Filme sieht nur du.</p>
+        <h3>Kostenlos, ohne Werbung</h3>
+        <p>Kein Abo, keine Werbung. Ein Konto, deine Filme — sonst sieht sie niemand.</p>
       </article>
     </div>
   </div>
@@ -203,17 +287,17 @@ footer a:hover{color:var(--text)}
   <div class="wrap">
     <div class="sec-head">
       <h2>In drei Schritten drin</h2>
-      <p>Du bist in unter einer Minute startklar.</p>
+      <p>Registrieren, suchen, bewerten. Mehr braucht's nicht.</p>
     </div>
     <div class="steps">
-      <div class="step"><h3>Konto erstellen</h3><p>Username, Email, Passwort — in 30 Sekunden startklar, keine Installation nötig.</p></div>
+      <div class="step"><h3>Konto erstellen</h3><p>Username und Passwort, mehr nicht. Keine Installation, kein Download.</p></div>
       <div class="step"><h3>Film suchen oder hinzufügen</h3><p>Titel eintippen und aus der Filmdatenbank holen — Poster, Genre und Beschreibung kommen automatisch mit.</p></div>
       <div class="step"><h3>Bewerten & wiederfinden</h3><p>Bewertung setzen, filtern, und beim nächsten Filmabend sofort die richtige Empfehlung parat haben.</p></div>
     </div>
 
     <div class="final">
       <h2>Bereit für den nächsten Filmabend?</h2>
-      <p>Kostenloses Konto, in einer Minute startklar.</p>
+      <p>Kostenloses Konto. Kein Kleingedrucktes.</p>
       <a class="btn btn-primary btn-lg" href="/">Jetzt kostenlos starten</a>
     </div>
   </div>
@@ -222,7 +306,8 @@ footer a:hover{color:var(--text)}
 
 <footer>
   <div class="wrap">
-    🎬 Filmtracker · <a href="/">Zur App</a> · deine persönliche Filmbibliothek
+    🎬 Filmtracker · <a href="/">Zur App</a> · deine persönliche Filmbibliothek<br>
+    Poster-Bilder von <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDb</a> — dieses Produkt nutzt die TMDb API, ist aber nicht von TMDb zertifiziert oder empfohlen.
   </div>
 </footer>
 </body>

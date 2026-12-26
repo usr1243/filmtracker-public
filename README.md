@@ -1,72 +1,63 @@
-# 🎬 Filmtracker (Public)
+# Filmtracker
 
-**Die meisten führen ihre Filme in einer Excel-Liste oder gar nicht. Filmtracker ist eine öffentliche Film-Datenbank mit eigenem Konto — Filme per TMDb-Suche hinzufügen, bewerten, filtern, durchsuchen. Jede Bibliothek ist privat.**
-_Most people track the films they've seen in a spreadsheet, or not at all. Filmtracker is a public movie database with your own account — add films via TMDb search, rate, filter, search. Every library is private._
+Eine Film-App mit eigenem Konto: Filme suchen, bewerten, in Listen ordnen und wiederfinden. Jede Sammlung ist privat.
 
-![Screenshot](docs/screenshot.png)
+_A film app with your own account: search for films, rate them, sort them into lists and find them again. Every collection is private._
 
-**Live: [filmtracker-public.questside.workers.dev](https://filmtracker-public.questside.workers.dev)**
+![Filmtracker mit erfundenen Beispielfilmen](docs/screenshot.png)
 
----
+Ausprobieren / try it: [filmtracker-public.questside.workers.dev](https://filmtracker-public.questside.workers.dev)
 
-## 🇩🇪 Deutsch
+Die Filme und Plakate im Bild sind erfunden. / The films and posters in the picture are made up.
 
-### Das Problem
-Wer seine gesehenen Filme festhalten will, landet meist bei einer Excel-Liste: Titel raussuchen, Genre und Jahr von Hand eintragen, kein Poster, nichts vernünftig durchsuchbar — und auf dem Handy unbrauchbar.
+## Deutsch
 
-### Die Lösung
-Die öffentliche Multi-User-Version meines [privaten Filmtrackers](https://github.com/usr1243/filmtracker). Jeder kann sich mit Username + Passwort registrieren und bekommt eine eigene, isolierte Filmbibliothek — Bewertung (Love/Like/Meh/Dislike/Queue), Status, Listen, TMDb-Suche zum Hinzufügen und KI-gestützter Text-Import (Groq extrahiert Titel aus reingepastetem Text).
+### Problem
 
-### Warum ein selbst gebautes Login?
-Der private Filmtracker hatte bewusst kein Login (Single-User-Tool). Für die öffentliche Demo brauchte es echte Trennung zwischen Nutzern, ohne einen kompletten Auth-Anbieter wie Supabase/Auth0 reinzuziehen — also selbst gebaut, mit den Bordmitteln der Cloudflare-Workers-Runtime.
+Wer seine Filme festhalten will, landet oft bei einer Excel-Liste. Titel, Jahr und Genre trägt man von Hand ein, Plakate gibt es keine, und am Handy ist so eine Liste kaum zu gebrauchen.
 
-### Wie funktioniert das Login?
-- **Passwort-Hashing:** PBKDF2-SHA256, 100.000 Iterationen, per-User-Salt — über die Web Crypto API (`crypto.subtle`), da die Workers-Runtime kein Node.js ist und `bcrypt`/`argon2` dort nicht läuft.
-- **Session:** signiertes, zustandsloses HttpOnly-Cookie (HMAC-SHA256), 30 Tage gültig — kein Session-Store nötig, jeder Request verifiziert sich selbst.
-- **Schutzmaßnahmen:** konstante-Zeit-Vergleich gegen Timing-Angriffe, Dummy-Hash-Vergleich bei unbekanntem Username (verrät nicht, ob ein Account existiert), identische Fehlermeldung bei falschem Passwort vs. unbekanntem Account, KV-basiertes Rate-Limiting gegen Brute-Force (5 Fehlversuche/15 Min pro Account+IP).
-- **Bewusst kein Passwort-Reset per Email:** würde einen externen Mail-Dienst (Resend o.ä.) mit verifizierter Domain voraussetzen — für dieses Demo-Projekt nicht im Verhältnis. Passwort vergessen → neuer Account.
+### Lösung
 
-### Wie funktioniert es sonst?
-- **Frontend:** Single-File-Web-App (Vanilla JS), kein Framework.
-- **Backend:** ein Cloudflare Worker, flache Route-Struktur.
-- **Speicher:** Cloudflare KV, pro Account ein eigener Key (`state:<username>`) — keine gemeinsame Datenbank-Tabelle, echte Isolation auf Key-Ebene.
-- **Anreicherung:** TMDb-API für Poster/Genre/Beschreibung, mehrstufiger Titel-Abgleich gegen Remakes und Lokalisierungs-Varianten.
-- **KI-Import:** Groq (`openai/gpt-oss-120b`) extrahiert Filmtitel aus Freitext, danach übernimmt derselbe TMDb-Abgleich wie bei der manuellen Suche.
+In der App tippt man einen Titel ein, wählt den richtigen Film aus der Filmdatenbank TMDb, und Plakat, Jahr, Genre und Beschreibung sind da. Dazu kommen eine Bewertung in vier Stufen, eine Notiz, eigene Listen und Filter nach Genre, Bewertung und Status.
 
-## 🇬🇧 English
+Wer schon eine Liste hat, muss nicht von vorn anfangen: Excel- und CSV-Dateien lassen sich einlesen, und aus einem eingefügten Text sucht eine KI die Filmtitel heraus. Alles lässt sich auch wieder als Datei herunterladen.
 
-### The problem
-If you want to keep track of the films you've seen, you usually end up with a spreadsheet: looking up titles, typing in genre and year by hand, no poster, nothing properly searchable — and useless on a phone.
+### Wie es gebaut ist
 
-### The solution
-The public multi-user version of my [private Filmtracker](https://github.com/usr1243/filmtracker). Anyone can register with a username and password and gets their own, fully isolated movie library — ratings, watch status, custom lists, TMDb search-to-add, and AI-powered text import (Groq extracts titles from pasted text).
+- Die Oberfläche ist eine einzelne HTML-Datei ohne Framework. Einmal geöffnet, zeigt sie die Sammlung auch ohne Internet.
+- Der Server ist ein Cloudflare Worker. Jedes Konto hat im Speicher (Cloudflare KV) seinen eigenen Eintrag.
+- Das Login habe ich selbst gebaut. Passwörter werden mit PBKDF2-SHA256 und einem eigenen Salt pro Konto gespeichert, die Anmeldung steckt in einem signierten HttpOnly-Cookie, das 30 Tage gilt.
+- Nach mehreren falschen Passwörtern sperrt der Server weitere Versuche für eine Weile. Ob es ein Konto gibt, verrät die Fehlermeldung nicht.
+- Ein Passwort lässt sich nicht zurücksetzen. Dafür bräuchte es einen Mail-Dienst, und den wollte ich für dieses Projekt nicht einbauen.
 
-### Why a self-built login?
-The private Filmtracker deliberately had no login (single-user tool). The public demo needed real separation between users without pulling in a full auth provider like Supabase/Auth0 — so I built it myself using what the Cloudflare Workers runtime already offers.
+## English
 
-### How does the login work?
-- **Password hashing:** PBKDF2-SHA256, 100,000 iterations, per-user salt — via the Web Crypto API (`crypto.subtle`), since the Workers runtime isn't Node.js and `bcrypt`/`argon2` won't run there.
-- **Session:** a signed, stateless HttpOnly cookie (HMAC-SHA256), valid 30 days — no session store needed, every request verifies itself.
-- **Protections:** constant-time comparison against timing attacks, a dummy-hash comparison for unknown usernames (doesn't leak whether an account exists), identical error message for wrong password vs. unknown account, KV-backed rate limiting against brute force (5 failed attempts/15 min per account+IP).
-- **Deliberately no email password reset:** would require an external email provider (Resend or similar) with a verified domain — not worth it for a demo project. Forgot your password → create a new account.
+### Problem
 
-### How does the rest work?
-- **Frontend:** single-file web app (vanilla JS), no framework.
-- **Backend:** one Cloudflare Worker, flat route structure.
-- **Storage:** Cloudflare KV, one key per account (`state:<username>`) — no shared database table, real isolation at the key level.
-- **Enrichment:** TMDb API for poster/genre/description, multi-stage title matching to handle remakes and localized titles.
-- **AI import:** Groq (`openai/gpt-oss-120b`) extracts movie titles from pasted text, then the same TMDb matching used for manual search takes over.
+If you want to keep track of films, you often end up with a spreadsheet. You type in title, year and genre by hand, there are no posters, and on a phone the list is close to useless.
 
----
+### Solution
 
-## Tech
-`Cloudflare Workers` · `Cloudflare KV` · `Web Crypto API` · `Vanilla JS` · `TMDb API` · `Groq API`
+Type a title, pick the right film from the TMDb database, and the poster, year, genre and description are filled in. You can rate a film in four steps, add a note, build your own lists and filter by genre, rating and status.
 
-## Lokale Entwicklung / Local dev
+If you already have a list, you can bring it along. The app reads Excel and CSV files, and an AI model picks film titles out of any text you paste. You can download everything as a file again.
+
+### How it is built
+
+- The front end is a single HTML file without a framework. Once opened, it shows your collection offline too.
+- The server is a Cloudflare Worker. Each account has its own entry in Cloudflare KV.
+- I built the login myself. Passwords are stored with PBKDF2-SHA256 and a separate salt per account. The session is a signed HttpOnly cookie that lasts 30 days.
+- After several wrong passwords the server blocks further attempts for a while. The error message does not tell you whether an account exists.
+- There is no password reset. It would need a mail service, and I did not want to add one for this project.
+
+## Lokal starten / Run it locally
+
 ```bash
-cp .dev.vars.example .dev.vars   # Secrets eintragen / fill in secrets
-npx wrangler dev                 # lokal starten / run locally
-npx wrangler kv namespace create FILM_STATE   # eigene KV-Namespace / your own KV namespace
-npx wrangler deploy              # deployen (eigener Cloudflare-Account) / deploy
+cp .dev.vars.example .dev.vars
+npx wrangler kv namespace create FILM_STATE
+npx wrangler dev
 ```
-Secrets werden als Cloudflare-Secrets gesetzt, nie im Code: `npx wrangler secret put SESSION_SECRET` (z. B. `openssl rand -base64 32`), `TMDB_KEY`, `GROQ_API_KEY`.
+
+`SESSION_SECRET`, `TMDB_KEY` und `GROQ_API_KEY` kommen lokal in `.dev.vars` und online in die Cloudflare-Secrets. / Put them in `.dev.vars` locally and in Cloudflare secrets online.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.

@@ -4,8 +4,11 @@
 // kein serverseitiger Session-State nötig). Bewusst kein Email-Login/-Reset — kein externer
 // Mail-Dienst nötig, wer das Passwort vergisst legt einen neuen Account an.
 
-const RATINGS = ["LOVE", "LIKE", "MEH", "DISLIKE", "QUEUE"];
+// Bewertung gibt es nur für gesehene Filme. "" = (noch) keine Bewertung. Ob ein Film gesehen ist,
+// entscheidet allein der Status — früher gab es dafür zusätzlich das Rating "QUEUE" (doppelt gemoppelt).
+const RATINGS = ["LOVE", "LIKE", "MEH", "DISLIKE"];
 const STATUSES = ["Nachgeschaut", "Noch nicht geschaut"];
+const UNSEEN = "Noch nicht geschaut";
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -155,16 +158,49 @@ async function loadState(env, userId) {
   const state = raw ? JSON.parse(raw) : { movies: [], nextId: 1 };
   state.lists = state.lists || [];
   state.nextListId = state.nextListId || 1;
+  // Migration: altes Rating "QUEUE" gibt es nicht mehr; ungesehene Filme haben keine Bewertung.
+  // Wird beim Lesen normalisiert und mit dem nächsten Schreibvorgang gespeichert.
+  for (const m of state.movies) {
+    if (!RATINGS.includes(m.rating) || m.status === UNSEEN) m.rating = "";
+  }
   return state;
 }
-const saveState = (env, userId, state) => env.FILM_STATE.put("state:" + userId, JSON.stringify(state));
+// Jeder gespeicherte Stand trägt eine Versionsnummer (Zeitstempel) in den KV-Metadaten. Damit kann /api/state
+// "nichts Neues" antworten, ohne Daten zu schicken, und der Browser erkennt veraltete KV-Antworten.
+// `env` ist hier immer das Objekt der einzelnen Anfrage (siehe fetch unten), savedV landet als Header x-state-v.
+async function saveState(env, userId, state) {
+  const v = Date.now();
+  await env.FILM_STATE.put("state:" + userId, JSON.stringify(state), { metadata: { v } });
+  env.savedV = v;
+}
+
+// GET /api/state[?v=<Version>&u=<Username>] — 204, wenn der Browser genau diesen Stand dieses Kontos schon hat; sonst der Blob direkt aus KV
+// durchgereicht (kein Parsen). Ohne Versionsnummer (z. B. von Hand eingespieltes Backup) der normale Weg.
+async function getState(env, userId, knownV, knownUser) {
+  const { value, metadata } = await env.FILM_STATE.getWithMetadata("state:" + userId, { type: "stream" });
+  const v = metadata && metadata.v;
+  if (!value || !v) {
+    if (value) await value.cancel();
+    const state = await loadState(env, userId);
+    const res = json({ movies: state.movies, nextId: state.nextId, lists: state.lists });
+    res.headers.set("x-user", userId);
+    return res;
+  }
+  const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-state-v": String(v), "x-user": userId };
+  if (knownUser === userId && knownV === String(v)) {
+    await value.cancel();
+    return new Response(null, { status: 204, headers });
+  }
+  return new Response(value, { headers });
+}
 
 function cleanMovie(input, id, validListIds) {
+  const status = STATUSES.includes(input.status) ? input.status : UNSEEN;
   return {
     id,
     title: String(input.title || "").trim().slice(0, 300),
-    rating: RATINGS.includes(input.rating) ? input.rating : "QUEUE",
-    status: STATUSES.includes(input.status) ? input.status : "Noch nicht geschaut",
+    rating: status !== UNSEEN && RATINGS.includes(input.rating) ? input.rating : "",
+    status,
     updated: new Date().toISOString().slice(0, 19).replace("T", " "),
     comment: String(input.comment || "").slice(0, 2000),
     genre: String(input.genre || "").slice(0, 200),
@@ -179,6 +215,15 @@ function cleanMovie(input, id, validListIds) {
 }
 
 export default {
+  async fetch(request, env) {
+    const reqEnv = Object.create(env); // eigenes Objekt je Anfrage, damit savedV nicht zwischen Anfragen wandert
+    const res = await handler.fetch(request, reqEnv);
+    if (reqEnv.savedV) res.headers.set("x-state-v", String(reqEnv.savedV));
+    return res;
+  },
+};
+
+const handler = {
   async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -270,8 +315,7 @@ export default {
 
       // GET /api/state — kompletter Datenbestand (nur Filme, keine internen Felder)
       if (path === "/api/state" && request.method === "GET") {
-        const state = await loadState(env, userId);
-        return json({ movies: state.movies, nextId: state.nextId, lists: state.lists });
+        return await getState(env, userId, url.searchParams.get("v"), url.searchParams.get("u"));
       }
 
       // POST /api/movies — neuen Film anlegen
@@ -299,8 +343,13 @@ export default {
           return json({ ok: true });
         }
         if (request.method === "PUT") {
-          const body = await request.json();
+          // addList/removeList: eine einzelne Liste dazu/weg, ohne die übrigen Zuordnungen anzufassen
+          const { addList, removeList, ...body } = await request.json();
           const old = state.movies[idx];
+          if (addList || removeList) {
+            body.lists = (old.lists || []).filter((l) => l !== Number(removeList) && l !== Number(addList));
+            if (addList) body.lists.push(Number(addList));
+          }
           const merged = cleanMovie({ ...old, ...body }, id, new Set(state.lists.map((l) => l.id)));
           state.movies[idx] = merged;
           await saveState(env, userId, state);
@@ -368,6 +417,7 @@ export default {
           if (existing) {
             if (raw.rating && RATINGS.includes(raw.rating)) existing.rating = raw.rating;
             if (raw.status && STATUSES.includes(raw.status)) existing.status = raw.status;
+            if (existing.status === UNSEEN) existing.rating = "";
             if (raw.comment) existing.comment = String(raw.comment).slice(0, 2000);
             if (Array.isArray(raw.lists) && raw.lists.length) {
               const add = raw.lists.map(Number).filter((n) => validListIds.has(n));

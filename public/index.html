@@ -11,14 +11,32 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎬</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://image.tmdb.org">
+<!-- Schrift blockiert den Seitenaufbau nicht: lädt nebenher und wird eingesetzt, sobald sie da ist -->
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<script>
+/* Abgleich mit dem Server startet schon hier, während der Rest der Seite noch eingelesen wird. */
+async function fetchState(v, u){
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 15000);
+  try {
+    const r = await fetch('/api/state' + (v && u ? '?v=' + v + '&u=' + encodeURIComponent(u) : ''), { signal:c.signal, cache:'no-store' });
+    if (r.status === 401) return { loggedOut:true };
+    const user = r.headers.get('x-user');
+    if (r.status === 204) return { same:true, user };
+    if (!r.ok) throw new Error('Fehler ' + r.status);
+    return { user, v:Number(r.headers.get('x-state-v')) || null, data:await r.json() };
+  } finally { clearTimeout(t); }
+}
+let bootV = null, bootU = null; try { bootV = Number(localStorage.getItem('ft_v')) || null; bootU = localStorage.getItem('ft_u'); } catch(e){}
+const bootFetch = fetchState(bootV, bootU); bootFetch.catch(() => {});
+</script>
 <style>
 :root{
   --bg:#0a0b0e; --bg2:#101218; --panel:#14161d; --panel2:#1b1e27; --elev:#22262f;
   --border:#262a34; --border2:#333846;
   --text:#f2f4f8; --dim:#9aa3b2; --dim2:#6b7280;
   --accent:#6366f1; --accent-hi:#818cf8;
-  --love:#fb5a6a; --like:#3dd68c; --meh:#f0a92b; --dislike:#7b8494; --queue:#5aa2ff;
+  --love:#fb5a6a; --like:#3dd68c; --meh:#f0a92b; --dislike:#7b8494;
   --shadow:0 8px 30px rgba(0,0,0,.45);
   --r:16px; --r-sm:11px;
   --safe-t:env(safe-area-inset-top); --safe-b:env(safe-area-inset-bottom);
@@ -90,12 +108,11 @@ header{
 .chip .dot{width:9px;height:9px;border-radius:50%}
 .chip .n{opacity:.65;font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums}
 .d-LOVE{background:var(--love)} .d-LIKE{background:var(--like)} .d-MEH{background:var(--meh)}
-.d-DISLIKE{background:var(--dislike)} .d-QUEUE{background:var(--queue)}
+.d-DISLIKE{background:var(--dislike)}
 .chip.on{color:#fff;border-color:transparent;font-weight:600}
 .chip.on .n{opacity:.8}
 .chip.on.c-LOVE{background:var(--love)} .chip.on.c-LIKE{background:var(--like);color:#05230f}
 .chip.on.c-MEH{background:var(--meh);color:#2a1c00} .chip.on.c-DISLIKE{background:var(--dislike)}
-.chip.on.c-QUEUE{background:var(--queue);color:#03152e}
 .chip.on.c-status{background:var(--elev);color:var(--text);border-color:var(--accent)}
 .chip.on .dot{display:none}
 
@@ -109,6 +126,49 @@ header{
 .chip.c-listadd svg{width:13px;height:13px}
 .chip.c-listadd:hover{color:var(--accent-hi);border-color:var(--accent)}
 .dim{color:var(--dim2)}
+.chips.wrap{flex-wrap:wrap;overflow-x:visible;overflow-y:auto;max-height:156px;scroll-snap-type:none}
+
+/* ---------- Tabs Filme | Listen (immer sichtbar, ein Tipp) ---------- */
+.viewtabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:var(--panel);
+  border:1px solid var(--border);border-radius:13px;margin-bottom:10px}
+.vtab{display:flex;align-items:center;justify-content:center;gap:7px;padding:9px 8px;border-radius:10px;
+  font-size:14px;font-weight:600;color:var(--dim);transition:background .18s,color .18s,box-shadow .18s}
+.vtab:hover{color:var(--text)}
+.vtab.on{background:var(--elev);color:var(--text);box-shadow:inset 0 0 0 1px var(--accent)}
+.vtab .n{opacity:.65;font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums}
+/* Ansicht Listen/Detail: Film-Filter weg. !important wegen Inline-Style an #genreWrap */
+body:not([data-view=movies]) :is(#chips,#genreWrap,#movieBar){display:none!important}
+body[data-view=list] header .searchwrap{display:none}
+#listBar,#listHead{display:none}
+body[data-view=lists] #listBar{display:flex}
+body[data-view=list] #listHead{display:flex}
+
+/* ---------- Listen: Kacheln + Detail-Kopf ---------- */
+.ltile{cursor:pointer;display:flex;flex-direction:column;transition:transform .16s}
+.ltile:active{transform:scale(.975)}
+.lcollage{
+  position:relative;width:100%;aspect-ratio:2/3;border-radius:var(--r-sm);overflow:hidden;
+  background:var(--panel2);border:1px solid var(--border);box-shadow:0 2px 8px rgba(0,0,0,.3);
+  display:grid;grid-template:1fr 1fr/1fr 1fr;gap:2px;transition:border-color .18s,box-shadow .18s;
+}
+.ltile:hover .lcollage{border-color:var(--border2);box-shadow:var(--shadow)}
+.lcollage .cell{background:var(--panel2);overflow:hidden;min-height:0}
+.lcollage .cell img{width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .35s}
+.lcollage .cell img.loaded{opacity:1}
+.lcollage.one .cell{grid-area:1/1/3/3}
+.lcollage .ph{grid-area:1/1/3/3;display:flex;align-items:center;justify-content:center;color:var(--dim2);
+  background:linear-gradient(145deg,var(--panel2),var(--bg2))}
+.ltile.add .lcollage{display:flex;align-items:center;justify-content:center;border-style:dashed;
+  border-color:var(--border2);background:var(--bg2);color:var(--dim)}
+.ltile.add:hover .lcollage{color:var(--accent-hi);border-color:var(--accent)}
+.ltile.add .lcollage svg{width:30px;height:30px}
+.lmeta{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;color:var(--dim2);font-size:12px;font-weight:500;margin:2px 2px 0}
+.lscore{display:inline-flex;align-items:center;gap:3px;color:var(--love);font-weight:600}
+.lscore svg{width:11px;height:11px}
+.lhead{align-items:center;gap:10px;margin:2px 0 16px}
+.lhead h2{flex:1;min-width:0;font-size:19px;font-weight:700;letter-spacing:-.02em;line-height:1.25;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lhead h2 small{display:block;color:var(--dim);font-size:12.5px;font-weight:500;letter-spacing:0}
 
 /* ---------- Main ---------- */
 main{padding:16px;max-width:1400px;margin:0 auto}
@@ -116,12 +176,12 @@ main{padding:16px;max-width:1400px;margin:0 auto}
 .resultline .cnt{color:var(--dim);font-size:13.5px;font-weight:500}
 .resultline .cnt b{color:var(--text);font-weight:600}
 .sortwrap{position:relative;display:flex;align-items:center}
-#sort{
+#sort,#listSort{
   appearance:none;-webkit-appearance:none;background:var(--panel);color:var(--dim);
   border:1px solid var(--border);border-radius:10px;padding:8px 30px 8px 12px;font-size:13.5px;font-weight:500;
   cursor:pointer;transition:border-color .18s,color .18s;
 }
-#sort:hover{color:var(--text);border-color:var(--border2)}
+#sort:hover,#listSort:hover{color:var(--text);border-color:var(--border2)}
 .sortwrap .ci{position:absolute;right:9px;color:var(--dim2);pointer-events:none}
 
 .grid{
@@ -155,7 +215,6 @@ main{padding:16px;max-width:1400px;margin:0 auto}
 .rbadge svg{width:13px;height:13px}
 .rb-LOVE{background:rgba(251,90,106,.92)} .rb-LIKE{background:rgba(61,214,140,.92);color:#04220f}
 .rb-MEH{background:rgba(240,169,43,.92);color:#2a1c00} .rb-DISLIKE{background:rgba(123,132,148,.92)}
-.rb-QUEUE{background:rgba(90,162,255,.92);color:#031530}
 .unseendim img,.unseendim .ph{filter:saturate(.55) brightness(.62)}
 .seenquick{
   position:absolute;left:8px;right:8px;bottom:8px;display:flex;align-items:center;justify-content:center;gap:6px;
@@ -234,7 +293,7 @@ label.fl{display:block;color:var(--dim);font-size:12.5px;font-weight:600;margin:
 .tin:focus{border-color:var(--accent)}
 textarea.tin{resize:vertical;min-height:64px;line-height:1.5}
 
-.ratingpick{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.ratingpick{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .rbtn{
   display:flex;flex-direction:column;align-items:center;gap:5px;
   border:1px solid var(--border);background:var(--bg2);border-radius:13px;padding:12px 4px 9px;
@@ -246,7 +305,6 @@ textarea.tin{resize:vertical;min-height:64px;line-height:1.5}
 .rbtn.on{color:#fff;border-color:transparent}
 .rbtn.on.c-LOVE{background:var(--love)} .rbtn.on.c-LIKE{background:var(--like);color:#04220f}
 .rbtn.on.c-MEH{background:var(--meh);color:#2a1c00} .rbtn.on.c-DISLIKE{background:var(--dislike)}
-.rbtn.on.c-QUEUE{background:var(--queue);color:#031530}
 
 .statuspick{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .sbtn{display:flex;align-items:center;justify-content:center;gap:7px;
@@ -334,7 +392,7 @@ textarea.tin{resize:vertical;min-height:64px;line-height:1.5}
 .ainoterow .antmissing{font-size:12px;color:var(--dim2);font-style:italic;margin-top:3px}
 .sbtn-row{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
 .sbtn.tiny{padding:6px 10px;font-size:12px;border-radius:9px}
-.ratingpick.small{grid-template-columns:repeat(5,1fr);gap:5px;margin-top:8px;width:100%}
+.ratingpick.small{grid-template-columns:repeat(4,1fr);gap:5px;margin-top:8px;width:100%}
 .ratingpick.small .rbtn{padding:7px 2px 6px;font-size:10px;gap:3px}
 .ratingpick.small .rbtn svg{width:16px;height:16px}
 
@@ -363,7 +421,16 @@ textarea.tin{resize:vertical;min-height:64px;line-height:1.5}
 /* ---------- Auth Gate (Login/Register) ---------- */
 .authgate{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;
   align-items:center;justify-content:center;padding:24px;overflow-y:auto}
-.authcard{width:100%;max-width:380px;margin:auto}
+/* Poster-Hintergrund (echte TMDb-Poster, statisch/unbewegt — Bewegung hinter Formularfeldern waere
+   ablenkend beim Tippen, anders als auf der Landing-Page). */
+.authbg{position:absolute;inset:0;z-index:0;display:grid;grid-template-columns:repeat(6,1fr);
+  gap:6px;transform:scale(1.15);filter:blur(2px) brightness(.55) saturate(1.1);overflow:hidden}
+.authbg img{width:100%;height:100%;object-fit:cover;display:block}
+.authgate::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;
+  background:radial-gradient(ellipse at 50% 38%,rgba(10,11,14,.55),rgba(10,11,14,.93) 75%)}
+.authcard{position:relative;z-index:2;width:100%;max-width:380px;margin:auto;
+  background:rgba(20,22,29,.82);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  border:1px solid var(--border);border-radius:22px;padding:32px 26px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
 .authbrand{display:flex;align-items:center;gap:9px;justify-content:center;margin-bottom:30px}
 .authbrand .logo{font-size:28px;line-height:1}
 .authbrand h1{font-size:24px;font-weight:700;letter-spacing:-.02em}
@@ -373,11 +440,31 @@ textarea.tin{resize:vertical;min-height:64px;line-height:1.5}
 .authlinks{display:flex;flex-direction:column;gap:10px;margin-top:20px;align-items:center}
 </style>
 </head>
-<body>
+<body data-view="movies">
 
 <!-- Auth-Gate: blockt die App komplett, solange keine gültige Session besteht. Bewusst
      kein .overlay (kein Backdrop-Klick/Escape zum Schließen) — Login ist Pflicht, kein Modal. -->
 <div id="authGate" class="authgate" style="display:none">
+  <div class="authbg" aria-hidden="true">
+    <img src="https://image.tmdb.org/t/p/w185/t5WUY5ZSxwVIVExaMZmmIj88BKA.jpg" alt="">
+    <img src="https://image.tmdb.org/t/p/w185/hHdhfkkzt0Mwec33Ux177Z7CO8w.jpg" alt="">
+    <img src="https://image.tmdb.org/t/p/w185/iVmDLujHcV1zaMnaahKWn4TcCS6.jpg" alt="">
+    <img src="https://image.tmdb.org/t/p/w185/vr92idbWfEFY0bcapzMk1nZkVXr.jpg" alt="">
+    <img src="https://image.tmdb.org/t/p/w185/9AiHV08v8RyyuHcO5wuTaTXBxfe.jpg" alt="">
+    <img src="https://image.tmdb.org/t/p/w185/z1DfRQf2CgnROyhVZ6ch8FbWt71.jpg" alt="">
+    <img src="https://image.tmdb.org/t/p/w185/t3ZtGpIqoQgMY5hMHSLJSD8aguU.jpg" alt="">
+    <img src="https://image.tmdb.org/t/p/w185/32wJunadteAxUkXnbQ1lHjjp5pa.jpg" alt="">
+    <img src="https://image.tmdb.org/t/p/w185/79tFIrbMweqs52PxForIRJRFCIW.jpg" alt="">
+    <img src="https://image.tmdb.org/t/p/w185/68NhXMQJTYfXaaNRDDD91yO27M2.jpg" alt="">
+    <img src="https://image.tmdb.org/t/p/w185/pcPymicjw3Rmt0pyINJXZZHORKv.jpg" alt="">
+    <img src="https://image.tmdb.org/t/p/w185/cvLe7YpLTsgT25FpuTD1bwgEcWZ.jpg" alt="">
+    <img src="https://image.tmdb.org/t/p/w185/8VV4YUwOGxgolFZTo2SgNwsfznR.jpg" alt="">
+    <img src="https://image.tmdb.org/t/p/w185/dsBpvG4m0uOerBOuNITL9rvaD0I.jpg" alt="">
+    <img src="https://image.tmdb.org/t/p/w185/l6y476RPWK35Y7zmiMPcih4uU7A.jpg" alt="">
+    <img src="https://image.tmdb.org/t/p/w185/xJBwhH1oquzufluJhcENpuHp0im.jpg" alt="">
+    <img src="https://image.tmdb.org/t/p/w185/yK0qrQhi3BbOXvTNOBWHgpcbckZ.jpg" alt="">
+    <img src="https://image.tmdb.org/t/p/w185/5sLBZtBzmL9Xd5MdGyqymgM9kPY.jpg" alt="">
+  </div>
   <div class="authcard">
     <div class="authbrand"><span class="logo">🎬</span><h1>Filmtracker</h1></div>
 
@@ -422,13 +509,16 @@ textarea.tin{resize:vertical;min-height:64px;line-height:1.5}
       </a>
       <button class="iconbtn" id="settingsBtn" aria-label="Einstellungen" title="Einstellungen"></button>
     </div>
+    <nav class="viewtabs" id="viewTabs" aria-label="Ansicht">
+      <button class="vtab" data-v="movies" type="button">Filme<span class="n" id="tabMoviesN"></span></button>
+      <button class="vtab" data-v="lists" type="button">Listen<span class="n" id="tabListsN"></span></button>
+    </nav>
     <div class="searchwrap">
       <span class="si" id="searchIcon"></span>
       <input id="search" type="search" placeholder="Film oder Genre suchen…" autocomplete="off" aria-label="Suche">
       <button class="clearbtn" id="clearSearch" aria-label="Suche löschen"></button>
     </div>
     <div class="chips" id="chips"></div>
-    <div class="chips" id="listChips"></div>
     <div class="genrewrap" id="genreWrap" style="display:none">
       <span class="genrelabel">Genre</span>
       <div class="chips genrechips" id="genreChips"></div>
@@ -437,7 +527,19 @@ textarea.tin{resize:vertical;min-height:64px;line-height:1.5}
 </header>
 
 <main>
-  <div class="resultline">
+  <div class="lhead" id="listHead"></div>
+  <div class="resultline" id="listBar">
+    <span class="cnt" id="listCount"></span>
+    <div class="sortwrap">
+      <select id="listSort" aria-label="Listen sortieren" title="Beste Bewertung = Durchschnitt deiner Bewertungen: Love 3, Like 2, Meh 1, Dislike 0 (ungesehene zählen nicht)">
+        <option value="title">A → Z</option>
+        <option value="score">Beste Bewertung</option>
+        <option value="size">Größte Liste</option>
+      </select>
+      <span class="ci" id="chevIcon2"></span>
+    </div>
+  </div>
+  <div class="resultline" id="movieBar">
     <span class="cnt" id="count"></span>
     <div class="sortwrap">
       <select id="sort" aria-label="Sortierung">
@@ -483,7 +585,7 @@ textarea.tin{resize:vertical;min-height:64px;line-height:1.5}
 
     <div id="aiReview" style="display:none">
       <label class="fl">Ziel</label>
-      <div class="chips" id="aiDestChips"></div>
+      <div class="chips wrap" id="aiDestChips"></div>
       <label class="fl">Status (Standard für alle, pro Zeile überschreibbar)</label>
       <div class="statuspick" id="aiBatchStatus"></div>
       <button class="manuallink small" id="aiNotesToggle" type="button" style="display:none;margin:14px 0 0"></button>
@@ -528,12 +630,12 @@ textarea.tin{resize:vertical;min-height:64px;line-height:1.5}
 
     <label class="fl" for="fTitle">Titel</label>
     <input type="text" id="fTitle" class="tin">
-    <label class="fl">Bewertung</label>
-    <div class="ratingpick" id="fRating"></div>
     <label class="fl">Status</label>
     <div class="statuspick" id="fStatus"></div>
+    <label class="fl" id="fRatingLabel">Bewertung</label>
+    <div class="ratingpick" id="fRating"></div>
     <label class="fl">Listen</label>
-    <div class="chips" id="fLists"></div>
+    <div class="chips wrap" id="fLists"></div>
     <label class="fl" for="fComment">Notiz</label>
     <textarea id="fComment" class="tin" placeholder="Eigener Kommentar…"></textarea>
 
@@ -578,12 +680,6 @@ textarea.tin{resize:vertical;min-height:64px;line-height:1.5}
     </div>
 
     <div class="sblock">
-      <h3 id="icoLists"></h3>
-      <p>Listen umbenennen oder löschen (Filme bleiben erhalten).</p>
-      <div id="listSettingsRows"></div>
-    </div>
-
-    <div class="sblock">
       <h3 id="icoAccount">Konto</h3>
       <p>Angemeldet als <b id="accountUsername"></b>.</p>
       <div class="brow">
@@ -615,6 +711,8 @@ const I = {
   list:'<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>',
   shuffle:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 14 4 4-4 4M18 2l4 4-4 4M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-8.6a4 4 0 0 1 3.3-1.7H22M2 6h1.972a4 4 0 0 1 3.6 2.2M22 18h-6.041a4 4 0 0 1-3.3-1.8l-.359-.45"/></svg>',
   logout:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',
+  back:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
+  pencil:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>',
 };
 /* rating icons (used in badges + pickers) */
 const RI = {
@@ -622,11 +720,9 @@ const RI = {
   LIKE:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 10v11H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM9 10l4-7c1.3 0 2 1 2 2v3h4.5c1.2 0 2.1 1.1 1.8 2.3l-1.7 7A2 2 0 0 1 17.7 21H9z"/></svg>',
   MEH:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9" fill="currentColor" opacity=".18" stroke="none"/><path d="M8 15h8M9 9h.01M15 9h.01"/></svg>',
   DISLIKE:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M17 14V3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1zM15 14l-4 7c-1.3 0-2-1-2-2v-3H4.5c-1.2 0-2.1-1.1-1.8-2.3l1.7-7A2 2 0 0 1 6.3 3H15z"/></svg>',
-  QUEUE:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
 };
 const RATINGS = [
-  {k:'LOVE', t:'Love'}, {k:'LIKE', t:'Like'}, {k:'MEH', t:'Meh'},
-  {k:'DISLIKE', t:'Dislike'}, {k:'QUEUE', t:'Queue'},
+  {k:'LOVE', t:'Love'}, {k:'LIKE', t:'Like'}, {k:'MEH', t:'Meh'}, {k:'DISLIKE', t:'Dislike'},
 ];
 const STATUSES = ['Nachgeschaut', 'Noch nicht geschaut'];
 const $ = (id) => document.getElementById(id);
@@ -645,7 +741,7 @@ $('editDelete').innerHTML = I.trash + '<span>Löschen</span>';
 $('icoExport').insertAdjacentHTML('afterbegin', I.download);
 $('icoImport').insertAdjacentHTML('afterbegin', I.upload);
 $('icoEnrich').insertAdjacentHTML('afterbegin', I.sparkles);
-$('icoLists').insertAdjacentHTML('afterbegin', I.list + 'Listen');
+$('chevIcon2').innerHTML = I.chevron;
 $('icoAccount').insertAdjacentHTML('afterbegin', I.logout);
 document.querySelectorAll('.closex').forEach(b => b.innerHTML = I.x);
 $('expXlsx').insertAdjacentHTML('afterbegin', I.download);
@@ -656,7 +752,9 @@ $('enrichBtn').insertAdjacentHTML('afterbegin', I.sparkles);
 $('logoutBtn').insertAdjacentHTML('afterbegin', I.logout);
 
 let state = { movies: [], lists: [] };
-let filterRatings = new Set(), filterStatuses = new Set(), filterGenres = new Set(), filterLists = new Set();
+let filterRatings = new Set(), filterStatuses = new Set(), filterGenres = new Set();
+let view = 'movies', viewListId = null, listSortVal = 'title', moviesSearch = ''; // view: 'movies' | 'lists' | 'list'
+const scrollMem = {};
 let editingId = null, seenId = null, addCandidate = null, rematchId = null;
 let pickedLists = [];
 let aiImportSuggestions = [], aiImportSeq = 0, aiRematchIndex = null, aiDestListId = null, aiBatchStatusVal = 'Noch nicht geschaut';
@@ -666,18 +764,167 @@ function toast(msg, ms = 2200){
   clearTimeout(toast._t); toast._t = setTimeout(() => $('toast').classList.remove('show'), ms);
 }
 async function api(path, opts){
-  const res = await fetch(path, { credentials:'include', headers:{'content-type':'application/json'}, ...(opts||{}) });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || 'Fehler ' + res.status);
-  return data;
+  const write = !!(opts && opts.method && opts.method !== 'GET');
+  if (write) pendingWrites++;
+  const ep = epoch;
+  try {
+    const res = await fetch(path, { credentials:'include', headers:{'content-type':'application/json'}, ...(opts||{}) });
+    if (ep !== epoch && path !== '/api/logout') throw new Error('Nicht mehr angemeldet'); // gehörte zum vorherigen Konto
+    const v = write && Number(res.headers.get('x-state-v'));
+    if (v){ minV = Math.max(minV, v); stateV = null; saveCache(); } // gespeichert: ältere Server-Antworten ab jetzt ablehnen
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Fehler ' + res.status);
+    return data;
+  } finally { if (write) pendingWrites--; }
 }
-async function load(){
-  try { state = await api('/api/state'); render(); }
-  catch(e){ toast('Laden fehlgeschlagen: ' + e.message, 4000); }
+
+/* ---------- Laden: sofort aus dem Gerätespeicher, dann Abgleich mit dem Server ----------
+   boot()  zeigt den zuletzt gesehenen Stand ohne Netz an und gleicht danach ab.
+   sync()  holt den Serverstand (204 = nichts Neues), bei Fehlern selbstständig wiederholt.
+   Der Serverstand gewinnt immer, außer er ist nachweislich älter als eine eigene Änderung
+   (KV braucht bis zu 60 s, bis ein Schreibvorgang überall ankommt).
+   Der Zwischenspeicher gehört genau EINEM Konto (ft_u): Abmelden, abgelaufene Sitzung und Kontowechsel löschen ihn. */
+let loaded = false;
+let stateV = null;                 // Version des angezeigten Stands, null = unbekannt (→ voller Abruf)
+let minV = 0;                      // Version der letzten eigenen Änderung
+let currentUsername = null;        // null = (noch) nicht angemeldet
+let signedOut = false;             // true = Anmeldefenster ist offen, es wird nichts geladen
+let epoch = 0;                     // zählt Konto-Wechsel: Antworten aus einer früheren Sitzung werden verworfen
+let pendingWrites = 0, syncP = null, lastSync = 0, retryT = null, retryN = 0;
+
+function saveCache(){ clearTimeout(saveCache._t); saveCache._t = setTimeout(flushCache, 400); }
+function flushCache(){
+  clearTimeout(saveCache._t); saveCache._t = null;
+  if (!loaded || !currentUsername) return;
+  try {
+    localStorage.removeItem('ft_v');
+    localStorage.setItem('ft_state', JSON.stringify({ u:currentUsername, v:stateV, minV, movies:state.movies, lists:state.lists }));
+    localStorage.setItem('ft_u', currentUsername.toLowerCase());
+    if (stateV) localStorage.setItem('ft_v', stateV);
+  } catch(e){ wipeCache(); } // Speicher voll/gesperrt: läuft dann wie ohne Zwischenspeicher
+}
+function wipeCache(){
+  clearTimeout(saveCache._t); saveCache._t = null;
+  for (const k of ['ft_v', 'ft_state', 'ft_u']) try { localStorage.removeItem(k); } catch(e){}
+}
+// Alles vom bisherigen Konto vergessen (Anzeige, Zwischenspeicher, laufende Abgleiche).
+function resetSession(){
+  epoch++; clearTimeout(retryT); syncP = null; retryN = 0;
+  wipeCache(); closeAll();
+  currentUsername = null; editingId = null;
+  state = { movies: [], lists: [] }; stateV = null; minV = 0; loaded = false;
+  filterRatings.clear(); filterStatuses.clear(); filterGenres.clear();
+  view = 'movies'; viewListId = null; moviesSearch = ''; $('search').value = '';
+  for (const k in scrollMem) delete scrollMem[k];
+  for (const id of ['grid', 'listHead', 'chips', 'genreChips', 'count', 'total']) $(id).innerHTML = '';
+  history.replaceState(null, '', location.pathname + location.search);
+}
+function setUser(name){ currentUsername = name; $('accountUsername').textContent = name; }
+function showLoading(){ $('grid').innerHTML = `<div class="empty">${I.film}<p>Filme werden geladen…</p></div>`; }
+function boot(){
+  try {
+    const c = JSON.parse(localStorage.getItem('ft_state'));
+    if (c && c.u && Array.isArray(c.movies) && Array.isArray(c.lists)){
+      setUser(c.u); state = { movies:c.movies, lists:c.lists }; stateV = c.v || null; minV = c.minV || 0; loaded = true;
+    }
+  } catch(e){}
+  if (loaded){ showApp(); route(); } // sonst entscheidet die erste Antwort: App oder Anmeldefenster
+  sync(bootFetch);
+}
+// Nach Anmelden/Registrieren: frisch anfangen und die Filme dieses Kontos holen.
+async function startSession(name){
+  resetSession(); signedOut = false; setUser(name);
+  showLoading(); showApp();
+  await sync();
+}
+function endSession(){ resetSession(); signedOut = true; showAuthGate('login'); }
+async function load(){ if (syncP) await syncP; return sync(); } // nach Import/Anreichern: frischen Stand holen
+function sync(first){
+  if (signedOut) return Promise.resolve();
+  if (!syncP){ const p = syncP = doSync(first).finally(() => { if (syncP === p) syncP = null; }); }
+  return syncP;
+}
+async function doSync(first){
+  clearTimeout(retryT);
+  const ep = epoch, me = () => currentUsername && currentUsername.toLowerCase();
+  try {
+    let res = await (first || fetchState(stateV, me()));
+    if (ep !== epoch) return;
+    if (res.same && first && (!loaded || bootU !== me() || (stateV && bootV !== stateV))){ // Version ohne passenden Zwischenspeicher
+      res = await fetchState(null);
+      if (ep !== epoch) return;
+    }
+    if (res.loggedOut){ endSession(); return; }
+    if (!res.same){
+      if (res.user && me() && res.user !== me()){ resetSession(); signedOut = false; } // in einem anderen Tab hat sich jemand anderes angemeldet
+      if (res.user && !currentUsername) setUser(res.user);
+      const outdated = (res.v || 0) < minV && Date.now() - minV < 120000;
+      if (pendingWrites || outdated){ retryT = setTimeout(sync, 3000); return; }
+      showApp();
+      applyState(res.data, res.v);
+    }
+    lastSync = Date.now(); retryN = 0;
+  } catch(e){
+    if (ep !== epoch) return;
+    if (!loaded){ showApp(); showLoadError(); }
+    retryT = setTimeout(sync, [1000, 3000, 8000, 20000][Math.min(retryN++, 3)]);
+  }
+}
+function showLoadError(){
+  $('grid').innerHTML = `<div class="empty">${I.film}<p>Keine Verbindung</p><small>Wird automatisch weiter versucht</small><br><br><button class="chip" id="retryBtn">Jetzt nochmal versuchen</button></div>`;
+  $('retryBtn').onclick = () => { retryN = 0; sync(); };
+}
+// Neue Daten in die vorhandenen Objekte schreiben (gleiche ID = gleiches Objekt), damit offene Fenster gültig bleiben.
+function mergeById(oldArr, newArr){
+  const old = new Map(oldArr.map(x => [x.id, x]));
+  return newArr.map(n => {
+    const o = old.get(n.id); if (!o) return n;
+    for (const k in o) if (!(k in n)) delete o[k];
+    return Object.assign(o, n);
+  });
+}
+function applyState(data, v){
+  const movies = data.movies || [], lists = data.lists || [];
+  const changed = !loaded || JSON.stringify(movies) !== JSON.stringify(state.movies) || JSON.stringify(lists) !== JSON.stringify(state.lists);
+  stateV = v;
+  if (changed){
+    state = { movies:mergeById(state.movies, movies), lists:mergeById(state.lists, lists) };
+    loaded = true;
+    if (editingId && $('editOverlay').classList.contains('open')){
+      const m = state.movies.find(x => x.id === editingId);
+      if (m){ pickedLists = [...(m.lists || [])]; renderFLists(true); } else closeAll();
+    }
+    route();
+  }
+  saveCache();
+}
+// Beim Zurückkehren in die App (Homescreen, Tab-Wechsel) und bei wiederkehrendem Netz kurz abgleichen.
+const resync = () => { if (!document.hidden && Date.now() - lastSync > 15000){ retryN = 0; sync(); } };
+document.addEventListener('visibilitychange', () => { if (document.hidden){ if (saveCache._t) flushCache(); } else resync(); tryReload(); });
+window.addEventListener('pagehide', () => { if (saveCache._t) flushCache(); });
+window.addEventListener('pageshow', (e) => { if (e.persisted) resync(); });
+window.addEventListener('online', () => { retryN = 0; sync(); });
+// Abmelden in einem anderen Tab gilt auch hier
+window.addEventListener('storage', (e) => { if (e.key === 'ft_out' && e.newValue && currentUsername) endSession(); });
+
+/* ---------- App-Seite auf dem Gerät (sw.js) ---------- */
+// Neue App-Version da → selbst neu laden, aber nie während ein Fenster offen ist, getippt oder gespeichert wird.
+let newShell = false;
+function tryReload(){
+  if (!newShell || pendingWrites || document.querySelector('.overlay.open') || $('search').value || document.activeElement.matches('input,textarea') || $('loginPassword').value || $('regPassword').value) return;
+  try {
+    if (Date.now() - Number(sessionStorage.getItem('ft_reload') || 0) < 60000) return; // nie im Kreis laden
+    sessionStorage.setItem('ft_reload', Date.now());
+  } catch(e){ return; }
+  if (saveCache._t) flushCache();
+  location.reload();
+}
+if ('serviceWorker' in navigator){
+  navigator.serviceWorker.addEventListener('message', (e) => { if (e.data === 'shell-updated'){ newShell = true; tryReload(); } });
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
 }
 
 /* ---------- Auth: Login/Register + Bootstrap-Gate ---------- */
-let currentUsername = null;
 
 function showAuthView(view){
   ['login', 'register'].forEach(v => {
@@ -704,11 +951,8 @@ $('loginForm').addEventListener('submit', async (e) => {
     const r = await api('/api/login', { method:'POST', body: JSON.stringify({
       username: $('loginUsername').value.trim(), password: $('loginPassword').value,
     })});
-    currentUsername = r.username;
-    $('accountUsername').textContent = currentUsername;
     $('loginForm').reset();
-    showApp();
-    await load();
+    await startSession(r.username);
   } catch(err){ $('loginError').textContent = err.message; }
 });
 
@@ -719,32 +963,16 @@ $('registerForm').addEventListener('submit', async (e) => {
     const r = await api('/api/register', { method:'POST', body: JSON.stringify({
       username: $('regUsername').value.trim(), password: $('regPassword').value,
     })});
-    currentUsername = r.username;
-    $('accountUsername').textContent = currentUsername;
     $('registerForm').reset();
-    showApp();
-    await load();
+    await startSession(r.username);
   } catch(err){ $('regError').textContent = err.message; }
 });
 
 $('logoutBtn').onclick = async () => {
+  endSession(); // sofort weg von Bildschirm und Gerät, auch wenn das Netz gerade hakt
+  try { localStorage.setItem('ft_out', Date.now()); } catch(e){}
   try { await api('/api/logout', { method:'POST' }); } catch {}
-  currentUsername = null;
-  closeAll();
-  showAuthGate('login');
 };
-
-async function boot(){
-  try {
-    const me = await api('/api/me');
-    currentUsername = me.username;
-    $('accountUsername').textContent = currentUsername;
-    showApp();
-    await load();
-  } catch {
-    showAuthGate('login');
-  }
-}
 
 /* ---------- Filter chips ---------- */
 function movieGenres(m){ return (m.genre||'').split(',').map(g => g.trim()).filter(Boolean); }
@@ -794,20 +1022,86 @@ $('genreChips').addEventListener('click', (e) => {
 
 /* ---------- Listen ---------- */
 function movieLists(m){ return m.lists || []; }
-function renderListChips(){
-  let h = state.lists.map(l =>
-    `<button class="chip c-list ${filterLists.has(l.id)?'on':''}" data-l="${l.id}">${esc(l.name)}<span class="n">${state.movies.filter(m=>movieLists(m).includes(l.id)).length}</span></button>`
-  ).join('');
-  h += `<button class="chip c-listadd" id="listAddChip" type="button">${I.plus}</button>`;
-  $('listChips').innerHTML = h;
+// Kennzahlen je Liste: Größe, Ø-Bewertung (Love 3, Like 2, Meh 1, Dislike 0) und bis zu 4 Poster für die Collage
+// (älteste Filme zuerst). Ungesehene und unbewertete Filme zählen bei der Bewertung nicht mit.
+const RATING_WEIGHT = { LOVE:3, LIKE:2, MEH:1, DISLIKE:0 };
+const byYearThenTitle = (a,b) => (a.year||'9999').localeCompare(b.year||'9999') || a.title.localeCompare(b.title,'de');
+function listStats(){
+  const stats = new Map(state.lists.map(l => [l.id, { list:l, size:0, rated:0, wsum:0, avg:null, posters:[] }]));
+  for (const m of state.movies.slice().sort(byYearThenTitle)) for (const id of movieLists(m)){
+    const s = stats.get(id); if (!s) continue;
+    s.size++;
+    if (RATING_WEIGHT[m.rating] !== undefined){ s.rated++; s.wsum += RATING_WEIGHT[m.rating]; }
+    if (m.poster && s.posters.length < 4) s.posters.push(m.poster);
+  }
+  for (const s of stats.values()) s.avg = s.rated ? s.wsum / s.rated : null;
+  return stats;
 }
-$('listChips').addEventListener('click', (e) => {
-  if (e.target.closest('#listAddChip')) { createListPrompt(); return; }
-  const b = e.target.closest('.chip'); if (!b) return;
-  const id = Number(b.dataset.l);
-  filterLists.has(id) ? filterLists.delete(id) : filterLists.add(id);
-  render();
+function sortedListStats(){
+  const arr = [...listStats().values()];
+  const byName = (a,b) => a.list.name.localeCompare(b.list.name,'de');
+  if (listSortVal === 'score') arr.sort((a,b) => (b.avg ?? -1) - (a.avg ?? -1) || b.size - a.size || byName(a,b)); // ohne Bewertung ans Ende
+  else if (listSortVal === 'size') arr.sort((a,b) => b.size - a.size || byName(a,b));
+  else arr.sort(byName);
+  return arr;
+}
+const fmtAvg = (v) => v.toFixed(1).replace('.', ',');
+function scoreHtml(s){
+  return s.avg === null ? '' : `<span class="lscore" title="Ø Bewertung: Love 3, Like 2, Meh 1, Dislike 0">${RI.LOVE}Ø ${fmtAvg(s.avg)}</span>`;
+}
+function listTileHtml(s){
+  const collage = !s.posters.length
+    ? `<div class="lcollage"><div class="ph">${I.film}</div></div>`
+    : `<div class="lcollage${s.posters.length === 1 ? ' one' : ''}">${s.posters.map(p =>
+        `<div class="cell"><img loading="lazy" src="https://image.tmdb.org/t/p/w185${esc(p)}" alt="" onload="this.classList.add('loaded')"></div>`).join('')}</div>`;
+  return `<div class="ltile" data-list="${s.list.id}">
+    ${collage}
+    <div class="ctitle">${esc(s.list.name)}</div>
+    <div class="lmeta"><span>${s.size} ${s.size === 1 ? 'Film' : 'Filme'}</span>${scoreHtml(s)}</div>
+  </div>`;
+}
+function renderListsOverview(){
+  const q = $('search').value.trim().toLowerCase();
+  let arr = sortedListStats();
+  if (q) arr = arr.filter(s => s.list.name.toLowerCase().includes(q));
+  $('listCount').innerHTML = q ? `<b>${arr.length}</b> von ${state.lists.length} Listen` : `<b>${arr.length}</b> Listen`;
+  const add = `<div class="ltile add" data-list-add><div class="lcollage">${I.plus}</div><div class="ctitle">Neue Liste</div></div>`;
+  $('grid').innerHTML = add + (arr.length ? arr.map(listTileHtml).join('')
+    : `<div class="empty">${I.film}<p>Keine Liste gefunden</p><small>Anderen Namen suchen</small></div>`);
+}
+function renderListDetail(){
+  const l = state.lists.find(x => x.id === viewListId); if (!l) return;
+  const films = state.movies.filter(m => movieLists(m).includes(l.id)).sort(byYearThenTitle);
+  const s = listStats().get(l.id);
+  $('listHead').innerHTML =
+    `<button class="iconbtn" data-lback aria-label="Zurück zu den Listen" title="Zurück">${I.back}</button>
+     <h2>${esc(l.name)}<small>${s.size} ${s.size === 1 ? 'Film' : 'Filme'}${scoreHtml(s) ? ' · ' + scoreHtml(s) : ''}</small></h2>
+     <button class="iconbtn" data-lrename aria-label="Liste umbenennen" title="Umbenennen">${I.pencil}</button>
+     <button class="iconbtn" data-ldelete aria-label="Liste löschen" title="Liste löschen">${I.trash}</button>`;
+  $('grid').innerHTML = films.length ? films.map(cardHtml).join('')
+    : `<div class="empty">${I.film}<p>Noch keine Filme in dieser Liste</p><small>Im Film unter „Listen“ zuordnen</small></div>`;
+}
+$('listHead').addEventListener('click', async (e) => {
+  if (e.target.closest('[data-lback]')){ location.hash = 'listen'; return; }
+  const l = state.lists.find(x => x.id === viewListId); if (!l) return;
+  if (e.target.closest('[data-lrename]')){
+    const name = prompt('Neuer Name:', l.name);
+    if (name && name.trim()){
+      try { const upd = await api('/api/lists/' + l.id, { method:'PUT', body:JSON.stringify({ name:name.trim() }) }); Object.assign(l, upd); render(); }
+      catch(err){ toast(err.message, 3500); }
+    }
+    return;
+  }
+  if (e.target.closest('[data-ldelete]') && confirm('Liste „' + l.name + '" löschen? Die Filme bleiben erhalten.')){
+    try {
+      await api('/api/lists/' + l.id, { method:'DELETE' });
+      state.lists = state.lists.filter(x => x.id !== l.id);
+      for (const m of state.movies) m.lists = (m.lists || []).filter(id => id !== l.id);
+      location.hash = 'listen';
+    } catch(err){ toast(err.message, 3500); }
+  }
 });
+$('listSort').addEventListener('change', () => { listSortVal = $('listSort').value; render(); });
 async function createListPrompt(){
   const name = prompt('Name der neuen Liste:');
   if (!name || !name.trim()) return null;
@@ -826,8 +1120,7 @@ function visible(){
     (!q || m.title.toLowerCase().includes(q) || (m.genre||'').toLowerCase().includes(q)) &&
     (!filterRatings.size || filterRatings.has(m.rating)) &&
     (!filterStatuses.size || filterStatuses.has(m.status)) &&
-    (!filterGenres.size || movieGenres(m).some(g => filterGenres.has(g))) &&
-    (!filterLists.size || movieLists(m).some(id => filterLists.has(id))));
+    (!filterGenres.size || movieGenres(m).some(g => filterGenres.has(g))));
   const s = $('sort').value;
   const byTitle = (a,b) => a.title.localeCompare(b.title,'de');
   if (s === 'title_desc') list.sort((a,b) => b.title.localeCompare(a.title,'de'));
@@ -838,13 +1131,40 @@ function visible(){
   else list.sort(byTitle);
   return list;
 }
+// render() ist der einzige Verteiler: zeichnet je nach Ansicht Filme, Listen-Übersicht oder Listen-Detail neu.
+// Alles, was nach einer Änderung neu zeichnen muss (patchMovie, openSeen, Löschen, Liste anlegen), ruft nur render().
 function render(){
-  renderChips();
-  renderListChips();
-  const list = visible();
+  document.body.dataset.view = view;
+  document.querySelectorAll('.vtab').forEach(b => b.classList.toggle('on', b.dataset.v === (view === 'movies' ? 'movies' : 'lists')));
+  $('tabMoviesN').textContent = state.movies.length || '';
+  $('tabListsN').textContent = state.lists.length || '';
   $('total').textContent = state.movies.length + ' Filme';
+  $('search').placeholder = view === 'lists' ? 'Liste suchen…' : 'Film oder Genre suchen…';
   $('clearSearch').classList.toggle('show', !!$('search').value);
-  const filtered = filterRatings.size || filterStatuses.size || filterGenres.size || filterLists.size || $('search').value;
+  if (view === 'lists') renderListsOverview();
+  else if (view === 'list') renderListDetail();
+  else renderMovies();
+}
+function cardHtml(m){
+  const r = RATINGS.find(x => x.k===m.rating); // ungesehen / unbewertet → kein Badge
+  const unseen = m.status === 'Noch nicht geschaut';
+  const poster = m.poster
+    ? `<img loading="lazy" src="https://image.tmdb.org/t/p/w342${esc(m.poster)}" alt="${esc(m.title)}" onload="this.classList.add('loaded')">`
+    : `<div class="ph">${I.film}<span>${esc(m.title)}</span></div>`;
+  return `<div class="card${unseen?' unseendim':''}" data-id="${m.id}">
+    <div class="posterbox">
+      ${poster}
+      ${r ? `<span class="rbadge rb-${r.k}">${RI[r.k]}${r.t}</span>` : ''}
+      ${unseen ? `<button class="seenquick" data-seen="${m.id}" aria-label="Als geschaut markieren">${I.check}Geschaut</button>` : ''}
+    </div>
+    <div class="ctitle">${esc(m.title)}</div>
+    ${m.year ? `<div class="cyear">${esc(m.year)}</div>` : ''}
+  </div>`;
+}
+function renderMovies(){
+  renderChips();
+  const list = visible();
+  const filtered = filterRatings.size || filterStatuses.size || filterGenres.size || $('search').value;
   $('count').innerHTML = filtered ? `<b>${list.length}</b> von ${state.movies.length}` : `<b>${list.length}</b> Filme`;
   const q = $('search').value.trim();
   const discoverBtn = q
@@ -854,24 +1174,41 @@ function render(){
     wireDiscoverCta();
     return;
   }
-  $('grid').innerHTML = list.map(m => {
-    const r = RATINGS.find(x => x.k===m.rating) || RATINGS[4];
-    const unseen = m.status === 'Noch nicht geschaut';
-    const poster = m.poster
-      ? `<img loading="lazy" src="https://image.tmdb.org/t/p/w342${esc(m.poster)}" alt="${esc(m.title)}" onload="this.classList.add('loaded')">`
-      : `<div class="ph">${I.film}<span>${esc(m.title)}</span></div>`;
-    return `<div class="card${unseen?' unseendim':''}" data-id="${m.id}">
-      <div class="posterbox">
-        ${poster}
-        <span class="rbadge rb-${r.k}">${RI[r.k]}${r.t}</span>
-        ${unseen ? `<button class="seenquick" data-seen="${m.id}" aria-label="Als geschaut markieren">${I.check}Geschaut</button>` : ''}
-      </div>
-      <div class="ctitle">${esc(m.title)}</div>
-      ${m.year ? `<div class="cyear">${esc(m.year)}</div>` : ''}
-    </div>`;
-  }).join('') + discoverBtn;
+  $('grid').innerHTML = list.map(cardHtml).join('') + discoverBtn;
   wireDiscoverCta();
 }
+// Navigation per Adresszeile: '' = Filme, '#listen' = Listen-Übersicht, '#liste-<id>' = eine Liste.
+// Zurück-Taste/Wischgeste funktioniert dadurch; die Auswertung läuft erst, wenn die Daten geladen sind.
+function route(){
+  if (!loaded) return;
+  const h = location.hash;
+  let next = 'movies', id = null;
+  if (h === '#listen') next = 'lists';
+  else {
+    const mt = h.match(/^#liste-(\d+)$/);
+    if (mt){
+      if (state.lists.some(l => l.id === Number(mt[1]))){ next = 'list'; id = Number(mt[1]); }
+      else { history.replaceState(null, '', '#listen'); next = 'lists'; } // gelöschte/ungültige Liste → Übersicht
+    }
+  }
+  const key = (v, i) => v === 'list' ? 'list' + i : v;
+  if (next !== view || id !== viewListId){
+    scrollMem[key(view, viewListId)] = window.scrollY;
+    const wasMovies = view === 'movies';
+    if (wasMovies) moviesSearch = $('search').value;
+    view = next; viewListId = id;
+    if (view === 'movies') $('search').value = moviesSearch;   // Film-Suche beim Zurückkommen wiederherstellen
+    else if (wasMovies) $('search').value = '';                // Wechsel in die Listen: Suchfeld leer
+    render();
+    window.scrollTo(0, scrollMem[key(view, viewListId)] || 0);
+  } else render();
+}
+window.addEventListener('hashchange', route);
+$('viewTabs').addEventListener('click', (e) => {
+  const b = e.target.closest('.vtab'); if (!b) return;
+  if (b.dataset.v === 'lists' && view !== 'lists') location.hash = 'listen';
+  else if (b.dataset.v === 'movies' && view !== 'movies') location.hash = '';
+});
 function wireDiscoverCta(){
   const b = $('discoverCta');
   if (b) b.onclick = () => { rematchId = null; aiRematchIndex = null; openDiscover($('search').value.trim()); };
@@ -881,7 +1218,10 @@ $('search').addEventListener('input', () => { clearTimeout(searchT); searchT = s
 $('clearSearch').onclick = () => { $('search').value=''; render(); $('search').focus(); };
 $('sort').addEventListener('change', render);
 
-$('grid').addEventListener('click', (e) => {
+$('grid').addEventListener('click', async (e) => {
+  if (e.target.closest('[data-list-add]')){ const l = await createListPrompt(); if (l) location.hash = 'liste-' + l.id; return; }
+  const lt = e.target.closest('[data-list]');
+  if (lt){ location.hash = 'liste-' + lt.dataset.list; return; }
   const sb = e.target.closest('[data-seen]');
   if (sb){ e.stopPropagation(); openSeen(Number(sb.dataset.seen)); return; }
   const card = e.target.closest('.card');
@@ -912,13 +1252,19 @@ function openSeen(id){
 }
 
 /* ---------- Edit / Add ---------- */
-let pickedRating='QUEUE', pickedStatus='Noch nicht geschaut';
+let pickedRating='', pickedStatus='Noch nicht geschaut';
 function statusButtons(sel){
   $('fStatus').innerHTML = STATUSES.map(s => {
     const ic = s==='Nachgeschaut' ? I.check : I.eye;
     return `<button class="sbtn ${sel===s?'on':''}" data-s="${s}">${ic}${s}</button>`;
   }).join('');
-  $('fStatus').onclick = (e) => { const b=e.target.closest('.sbtn'); if(b){ pickedStatus=b.dataset.s; statusButtons(pickedStatus); patchMovie({status:pickedStatus}); } };
+  $('fStatus').onclick = (e) => {
+    const b=e.target.closest('.sbtn'); if(!b) return;
+    pickedStatus=b.dataset.s;
+    if (pickedStatus !== 'Nachgeschaut') pickedRating = ''; // ungesehen → keine Bewertung (Server macht dasselbe)
+    statusButtons(pickedStatus); refreshRating(pickedRating);
+    patchMovie({status:pickedStatus});
+  };
 }
 function openEdit(id){
   editingId = id;
@@ -939,12 +1285,12 @@ function openEdit(id){
   $('fOverview').style.display = (m && m.overview) ? 'block' : 'none';
   $('fTitle').value = m ? m.title : '';
   $('fComment').value = (m && m.comment) ? m.comment : '';
-  pickedRating = (id && m.rating) ? m.rating : 'QUEUE';
+  pickedRating = (id && m.rating) ? m.rating : '';
   pickedStatus = (id && m.status) ? m.status : 'Noch nicht geschaut';
   pickedLists = (id && m.lists) ? [...m.lists] : [];
   refreshRating(pickedRating);
   statusButtons(pickedStatus);
-  renderFLists();
+  renderFLists(true);
   $('editDelete').style.display = id ? 'flex' : 'none';
   $('rematchBtn').style.display = id ? 'block' : 'none';
   // Bei bestehenden Filmen speichert jede Änderung sofort (patchMovie) -> kein Button nötig.
@@ -953,27 +1299,43 @@ function openEdit(id){
   $('editDelete').style.flex = id ? '1' : '';
   openOverlay('editOverlay');
 }
-function refreshRating(k){ ratingButtons($('fRating'), k, (k2)=>{ pickedRating=k2; refreshRating(k2); patchMovie({rating:k2}); }); }
-function listChipsPicker(container, selectedIds, onToggle){
-  container.innerHTML = state.lists.map(l =>
-    `<button class="chip c-list ${selectedIds.includes(l.id)?'on':''}" data-l="${l.id}">${esc(l.name)}</button>`).join('')
-    || '<span class="dim">Noch keine Listen — über die Chips oben anlegen.</span>';
+function refreshRating(k){
+  // Bewertung gibt es nur für gesehene Filme — bei "Noch nicht geschaut" ausblenden
+  const seen = pickedStatus === 'Nachgeschaut';
+  $('fRatingLabel').style.display = $('fRating').style.display = seen ? '' : 'none';
+  ratingButtons($('fRating'), k, (k2)=>{ pickedRating=k2; refreshRating(k2); patchMovie({rating:k2}); });
+}
+// Reihenfolge der Listen-Chips im Bearbeiten-Fenster: beim Öffnen einmal "gewählte zuerst, dann A–Z",
+// danach stabil (sonst springen die Chips beim Antippen).
+let pickOrder = [];
+function listChipsPicker(container, selectedIds, onToggle, order){
+  const byId = new Map(state.lists.map(l => [l.id, l]));
+  container.innerHTML = order.filter(id => byId.has(id)).map(id =>
+    `<button class="chip c-list ${selectedIds.includes(id)?'on':''}" data-l="${id}">${esc(byId.get(id).name)}</button>`).join('')
+    || '<span class="dim">Noch keine Listen — im Tab „Listen“ anlegen.</span>';
   container.onclick = (e) => { const b=e.target.closest('.chip'); if (b) onToggle(Number(b.dataset.l)); };
 }
-function renderFLists(){
+function renderFLists(fresh){
+  if (fresh) pickOrder = state.lists.slice()
+    .sort((a,b) => (pickedLists.includes(b.id) - pickedLists.includes(a.id)) || a.name.localeCompare(b.name,'de')).map(l => l.id);
   listChipsPicker($('fLists'), pickedLists, (lid) => {
-    pickedLists.includes(lid) ? pickedLists.splice(pickedLists.indexOf(lid),1) : pickedLists.push(lid);
+    const on = !pickedLists.includes(lid);
+    on ? pickedLists.push(lid) : pickedLists.splice(pickedLists.indexOf(lid),1);
     renderFLists();
-    patchMovie({ lists: pickedLists }); // no-op bei neuen Filmen, siehe patchMovie-Guard
-  });
+    // Nur die einzelne Änderung schicken, nie die ganze Auswahl: so kann ein älterer Stand auf diesem Gerät
+    // keine Zuordnungen überschreiben, die woanders gemacht wurden. (No-op bei neuen Filmen, siehe patchMovie-Guard)
+    patchMovie(on ? { addList:lid } : { removeList:lid });
+  }, pickOrder);
 }
 
 /* ---------- Auto-Save (bestehende Filme: jede Änderung wird sofort gespeichert) ---------- */
 async function patchMovie(patch){
-  if (!editingId) return; // beim Anlegen eines neuen Films gibt es noch keine ID -> kein Auto-Save
+  const id = editingId; // vor dem await merken: das Fenster kann inzwischen geschlossen sein (editingId dann null)
+  if (!id) return; // beim Anlegen eines neuen Films gibt es noch keine ID -> kein Auto-Save
   try {
-    const upd = await api('/api/movies/'+editingId, { method:'PUT', body:JSON.stringify(patch) });
-    Object.assign(state.movies.find(x => x.id===editingId), upd);
+    const upd = await api('/api/movies/'+id, { method:'PUT', body:JSON.stringify(patch) });
+    const m = state.movies.find(x => x.id===id);
+    if (m) Object.assign(m, upd);
     flashSaved();
     render();
   } catch(e){ toast(e.message, 3000); }
@@ -1154,7 +1516,8 @@ $('aiExtract').onclick = async () => {
 
 function renderAiDestChips(){
   let h = `<button class="chip ${!aiDestListId?'on':''}" data-l="">Nur Bibliothek</button>`;
-  h += state.lists.map(l => `<button class="chip c-list ${aiDestListId===l.id?'on':''}" data-l="${l.id}">${esc(l.name)}</button>`).join('');
+  h += state.lists.slice().sort((a,b) => a.name.localeCompare(b.name,'de'))
+    .map(l => `<button class="chip c-list ${aiDestListId===l.id?'on':''}" data-l="${l.id}">${esc(l.name)}</button>`).join('');
   h += `<button class="chip c-listadd" id="aiListAddChip" type="button">${I.plus}</button>`;
   $('aiDestChips').innerHTML = h;
 }
@@ -1230,7 +1593,7 @@ $('aiConfirm').onclick = async () => {
     if (brandNew.length) {
       const movies = brandNew.map(s => ({
         title: s.title, genre: s.genre, overview: s.overview, poster: s.poster, year: s.year, enriched: true,
-        status: s.status, rating: s.status === 'Nachgeschaut' ? (s.rating || 'QUEUE') : 'QUEUE',
+        status: s.status, rating: s.status === 'Nachgeschaut' ? (s.rating || '') : '',
         comment: s.comment || '', lists: aiDestListId ? [aiDestListId] : [],
       }));
       const res = await api('/api/import', { method:'POST', body:JSON.stringify({ movies, mode:'merge' }) });
@@ -1244,7 +1607,7 @@ $('aiConfirm').onclick = async () => {
       const m = state.movies.find(x => x.id === s.existingId);
       if (!m) continue;
       const patch = {};
-      if (aiDestListId && !(m.lists||[]).includes(aiDestListId)) patch.lists = [...(m.lists||[]), aiDestListId];
+      if (aiDestListId && !(m.lists||[]).includes(aiDestListId)) patch.addList = aiDestListId;
       const note = (s.comment||'').trim();
       if (note && !(m.comment||'').trim()) patch.comment = note;
       if (!Object.keys(patch).length) continue;
@@ -1382,41 +1745,7 @@ $('impReplace').onclick = () => doImport('replace');
 /* ---------- Overlay plumbing ---------- */
 function openOverlay(id){ $(id).classList.add('open'); document.body.style.overflow='hidden'; }
 function closeAll(){ document.querySelectorAll('.overlay').forEach(o => o.classList.remove('open')); document.body.style.overflow=''; addCandidate=null; rematchId=null; aiRematchIndex=null; }
-function renderListSettings(){
-  $('listSettingsRows').innerHTML = state.lists.map(l =>
-    `<div class="brow" style="margin-top:8px;align-items:center;justify-content:space-between">
-      <span class="pnote" style="margin:0">${esc(l.name)}</span>
-      <span class="brow" style="gap:6px">
-        <button class="mini" data-rn="${l.id}">Umbenennen</button>
-        <button class="mini warn" data-del="${l.id}">${I.trash}</button>
-      </span>
-    </div>`).join('') || '<p class="pnote">Keine Listen angelegt.</p>';
-}
-$('listSettingsRows').addEventListener('click', async (e) => {
-  const rn = e.target.closest('[data-rn]'), del = e.target.closest('[data-del]');
-  if (rn){
-    const l = state.lists.find(x => x.id === Number(rn.dataset.rn));
-    const name = prompt('Neuer Name:', l.name);
-    if (name && name.trim()){
-      try {
-        const upd = await api('/api/lists/'+l.id, { method:'PUT', body:JSON.stringify({ name:name.trim() }) });
-        Object.assign(l, upd); renderListSettings(); render();
-      } catch(err){ toast(err.message, 3500); }
-    }
-  }
-  if (del){
-    const l = state.lists.find(x => x.id === Number(del.dataset.del));
-    if (confirm('Liste „'+l.name+'" löschen? Filme bleiben erhalten.')){
-      try {
-        await api('/api/lists/'+l.id, { method:'DELETE' });
-        state.lists = state.lists.filter(x => x.id !== l.id);
-        for (const m of state.movies) m.lists = (m.lists||[]).filter(id => id !== l.id);
-        renderListSettings(); render();
-      } catch(err){ toast(err.message, 3500); }
-    }
-  }
-});
-$('settingsBtn').onclick = () => { renderListSettings(); openOverlay('setOverlay'); };
+$('settingsBtn').onclick = () => openOverlay('setOverlay');
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = closeAll);
 document.querySelectorAll('.overlay').forEach(o => o.addEventListener('click', e => { if (e.target===o) closeAll(); }));
 document.addEventListener('keydown', e => { if (e.key==='Escape') closeAll(); });
